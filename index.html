@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VESPERA — hand-powered visual synthesis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --white: #ffffff;
+      --dim: rgba(255,255,255,0.45);
+      --dimmer: rgba(255,255,255,0.2);
+      --accent: rgba(255,255,255,0.08);
+      --border: rgba(255,255,255,0.06);
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #000;
+      cursor: default;
+    }
+
+    /* ── INTRO SCREEN ─────────────────────────────────────────── */
+    #intro {
+      position: fixed; inset: 0; z-index: 50;
+      background: #000 radial-gradient(ellipse 60% 40% at 50% 50%, rgba(255,255,255,0.025) 0%, transparent 70%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      transition: opacity 0.5s ease;
+    }
+    #intro.fade-out { opacity: 0; pointer-events: none; }
+
+    #intro h1 {
+      font-family: 'Cormorant Garamond', serif;
+      font-weight: 300;
+      font-size: clamp(56px, 11vw, 108px);
+      letter-spacing: 0.4em;
+      color: #fff;
+      text-transform: uppercase;
+      animation: wordmarkFade 1.0s ease-out 0s both;
+    }
+    #intro .subtitle {
+      font-family: 'Space Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.22em;
+      color: rgba(255,255,255,0.55);
+      text-transform: uppercase;
+      margin-top: 28px;
+      animation: subtitleFade 0.9s ease-out 0.35s both;
+    }
+    #intro .divider {
+      width: 120px; height: 1px;
+      background: rgba(255,255,255,0.08);
+      margin: 24px 0;
+      transform-origin: center;
+      animation: dividerExpand 0.7s ease-out 0.65s both;
+    }
+    #intro .attribution {
+      font-family: 'Cormorant Garamond', serif;
+      font-style: italic; font-weight: 400;
+      font-size: 15px; letter-spacing: 0.12em;
+      color: rgba(255,255,255,0.45);
+      animation: attrFade 0.9s ease-out 0.85s both;
+    }
+
+    @keyframes wordmarkFade {
+      from { opacity:0; transform: translateY(12px); }
+      to   { opacity:1; transform: translateY(0); }
+    }
+    @keyframes subtitleFade {
+      from { opacity:0; transform: translateY(8px); }
+      to   { opacity:1; transform: translateY(0); }
+    }
+    @keyframes dividerExpand {
+      from { opacity:0; transform: scaleX(0); }
+      to   { opacity:1; transform: scaleX(1); }
+    }
+    @keyframes attrFade {
+      from { opacity:0; transform: translateY(6px); }
+      to   { opacity:1; transform: translateY(0); }
+    }
+
+    /* ── VIDEO ────────────────────────────────────────────────── */
+    #webcam {
+      position: fixed; top:0; left:0;
+      width:100vw; height:100vh;
+      object-fit: cover;
+      opacity: 0; pointer-events: none; z-index: 0;
+    }
+
+    /* ── MAIN APP ─────────────────────────────────────────────── */
+    #app {
+      position: fixed; inset: 0; z-index: 1;
+      display: none;
+    }
+    #app.visible { display: block; }
+
+    /* ── LOADING ──────────────────────────────────────────────── */
+    #loading {
+      position: fixed; inset: 0; z-index: 10;
+      background: #000;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px;
+    }
+    #loading.hidden { display: none; }
+
+    .spinner {
+      width: 40px; height: 40px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.1);
+      border-top-color: rgba(255,255,255,0.7);
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #loading p {
+      font-family: 'Space Mono', monospace;
+      font-size: 10px; letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.4);
+    }
+
+    /* ── ERROR ────────────────────────────────────────────────── */
+    #error-screen {
+      position: fixed; inset: 0; z-index: 10;
+      background: #000;
+      display: none; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 20px; text-align: center; padding: 32px;
+    }
+    #error-screen.visible { display: flex; }
+    #error-screen .icon { font-size: 36px; color: rgb(248,113,113); }
+    #error-screen p {
+      font-family: 'Space Mono', monospace;
+      font-size: 12px; max-width: 380px; line-height: 1.8;
+      color: rgba(252,165,165,0.8);
+    }
+    #retry-btn {
+      margin-top: 8px; padding: 8px 24px;
+      font-family: 'Space Mono', monospace;
+      font-size: 10px; letter-spacing: 0.15em;
+      text-transform: uppercase;
+      border: 1px solid rgba(248,113,113,0.3);
+      color: rgba(248,113,113,0.7);
+      background: transparent; cursor: pointer;
+      border-radius: 2px; transition: background 0.2s;
+    }
+    #retry-btn:hover { background: rgba(248,113,113,0.1); }
+
+    /* ── EFFECT CANVAS ────────────────────────────────────────── */
+    #effect-canvas {
+      position: fixed; inset: 0; z-index: 2;
+      width: 100vw; height: 100vh;
+    }
+
+    /* ── OVERLAY CANVAS ───────────────────────────────────────── */
+    #overlay-canvas {
+      position: fixed; inset: 0; z-index: 3;
+      width: 100vw; height: 100vh;
+      pointer-events: none;
+    }
+
+    /* ── HUD ──────────────────────────────────────────────────── */
+    #hud {
+      position: fixed; bottom: 32px; left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      display: flex; flex-direction: column;
+      align-items: center; gap: 10px;
+      pointer-events: auto;
+    }
+
+    #help-bar {
+      display: flex; align-items: center;
+      background: rgba(0,0,0,0.4);
+      padding: 12px 24px; border-radius: 4px;
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.04);
+      font-family: 'Space Mono', monospace;
+      font-size: 10px; letter-spacing: 0.15em;
+      color: rgba(255,255,255,0.45);
+      text-transform: uppercase; white-space: nowrap;
+      transition: opacity 0.3s;
+    }
+    #help-bar span.sep { margin: 0 12px; opacity: 0.2; }
+    #help-bar.hidden { opacity: 0; pointer-events: none; }
+
+    #toggle-help {
+      background: transparent; border: none;
+      font-family: 'Space Mono', monospace;
+      font-size: 9px; letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.25);
+      cursor: pointer; transition: color 0.2s;
+    }
+    #toggle-help:hover { color: rgba(255,255,255,0.7); }
+
+    /* ── REALM INDICATOR ──────────────────────────────────────── */
+    #realm-indicator {
+      position: fixed; top: 28px; left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      font-family: 'Cormorant Garamond', serif;
+      font-style: italic; font-weight: 300;
+      font-size: 14px; letter-spacing: 0.2em;
+      color: rgba(255,255,255,0.35);
+      transition: opacity 0.6s;
+      pointer-events: none;
+    }
+    #realm-indicator.hidden { opacity: 0; }
+
+    /* ── CREATOR TAG ──────────────────────────────────────────── */
+    #creator-tag {
+      position: fixed; bottom: 22px; right: 24px;
+      z-index: 40;
+      font-family: 'Cormorant Garamond', serif;
+      font-style: italic; font-size: 13px;
+      letter-spacing: 0.1em;
+      color: rgba(255,255,255,0.25);
+      pointer-events: none;
+      transition: color 0.3s;
+    }
+    #creator-tag:hover { color: rgba(255,255,255,0.6); }
+    #creator-tag span { font-style: normal; font-size: 10px; letter-spacing: 0.15em; font-family: 'Space Mono', monospace; }
+
+    /* ── WORDMARK ─────────────────────────────────────────────── */
+    #wordmark {
+      position: fixed; top: 24px; left: 28px;
+      z-index: 30;
+      font-family: 'Cormorant Garamond', serif;
+      font-weight: 300; font-size: 18px;
+      letter-spacing: 0.35em; color: rgba(255,255,255,0.5);
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+
+    /* ── EFFECT INDEX DOTS ────────────────────────────────────── */
+    #effect-dots {
+      position: fixed; top: 50%; right: 24px;
+      transform: translateY(-50%);
+      z-index: 30;
+      display: flex; flex-direction: column; gap: 8px;
+      pointer-events: none;
+    }
+    .dot {
+      width: 5px; height: 5px; border-radius: 50%;
+      background: rgba(255,255,255,0.15);
+      transition: background 0.4s, transform 0.4s;
+    }
+    .dot.active {
+      background: rgba(255,255,255,0.75);
+      transform: scale(1.4);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- INTRO SCREEN -->
+  <div id="intro">
+    <h1>VESPERA</h1>
+    <p class="subtitle">hand-powered visual synthesis</p>
+    <div class="divider"></div>
+    <p class="attribution">Created by Sarvesh Verma</p>
+  </div>
+
+  <!-- VIDEO (hidden, used for processing) -->
+  <video id="webcam" autoplay playsinline muted aria-hidden="true"></video>
+
+  <!-- LOADING -->
+  <div id="loading" class="hidden">
+    <div class="spinner"></div>
+    <p id="loading-text">Initializing camera…</p>
+  </div>
+
+  <!-- ERROR -->
+  <div id="error-screen">
+    <div class="icon">⚠</div>
+    <p id="error-msg"></p>
+    <button id="retry-btn">Retry</button>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="app">
+    <!-- Effect render canvas -->
+    <canvas id="effect-canvas"></canvas>
+    <!-- Skeleton overlay canvas -->
+    <canvas id="overlay-canvas"></canvas>
+
+    <!-- Top wordmark -->
+    <div id="wordmark">VESPERA</div>
+
+    <!-- Realm name -->
+    <div id="realm-indicator">Burning Inferno</div>
+
+    <!-- Side dots -->
+    <div id="effect-dots">
+      <div class="dot active"></div>
+      <div class="dot"></div>
+      <div class="dot"></div>
+      <div class="dot"></div>
+      <div class="dot"></div>
+      <div class="dot"></div>
+      <div class="dot"></div>
+    </div>
+
+    <!-- Bottom HUD -->
+    <div id="hud">
+      <div id="help-bar">
+        <span>Raise palms to reveal the rift</span>
+        <span class="sep">|</span>
+        <span>Pinch index &amp; thumb to shift reality</span>
+      </div>
+      <button id="toggle-help">[HIDE]</button>
+    </div>
+
+    <!-- Creator tag -->
+    <div id="creator-tag" style="pointer-events:auto;"><span>CREATED BY</span> Sarvesh Verma</div>
+  </div>
+
+  <script type="module">
+    // ── REALM DEFINITIONS ─────────────────────────────────────────────────────
+    const REALMS = [
+      { name: 'Burning Inferno',  color: [1.0, 0.3, 0.05] },
+      { name: 'Neon Silhouette',  color: [0.0, 0.9, 0.85] },
+      { name: 'Thermal Vision',   color: [1.0, 0.6, 0.0]  },
+      { name: 'Matrix Dots',      color: [0.0, 0.9, 0.2]  },
+      { name: 'Glitch Signal',    color: [0.8, 0.1, 0.9]  },
+      { name: 'Neon Edges',       color: [1.0, 0.05, 0.4] },
+      { name: 'Constellation',    color: [0.3, 0.5, 1.0]  },
+    ];
+
+    // ── STATE ─────────────────────────────────────────────────────────────────
+    let effectIndex    = 0;
+    let handsData      = [];       // [{landmarks, handedness}]
+    let boxCoords      = null;     // [x0,y0,x1,y1] normalised
+    let animFrame      = null;
+    let introComplete  = false;
+    let videoReady     = false;
+    let modelsReady    = false;
+    let gl             = null;
+    let program        = null;
+    let videoTexture   = null;
+    let uniformLocs    = {};
+    let showHelp       = true;
+    let pinchCooldown  = false;
+    let startTime      = performance.now();
+
+    // ── ELEMENTS ──────────────────────────────────────────────────────────────
+    const introEl      = document.getElementById('intro');
+    const loadingEl    = document.getElementById('loading');
+    const loadingText  = document.getElementById('loading-text');
+    const errorScreen  = document.getElementById('error-screen');
+    const errorMsg     = document.getElementById('error-msg');
+    const retryBtn     = document.getElementById('retry-btn');
+    const appEl        = document.getElementById('app');
+    const webcamEl     = document.getElementById('webcam');
+    const effectCanvas = document.getElementById('effect-canvas');
+    const overlayCanvas= document.getElementById('overlay-canvas');
+    const realmEl      = document.getElementById('realm-indicator');
+    const dotsEl       = document.getElementById('effect-dots');
+    const helpBar      = document.getElementById('help-bar');
+    const toggleHelp   = document.getElementById('toggle-help');
+    const dots         = dotsEl.querySelectorAll('.dot');
+
+    // ── INTRO SEQUENCE ────────────────────────────────────────────────────────
+    setTimeout(() => {
+      introEl.classList.add('fade-out');
+      setTimeout(() => {
+        introEl.style.display = 'none';
+        introComplete = true;
+        startCamera();
+      }, 550);
+    }, 2700);
+
+    // ── TOGGLE HELP ───────────────────────────────────────────────────────────
+    toggleHelp.addEventListener('click', () => {
+      showHelp = !showHelp;
+      helpBar.classList.toggle('hidden', !showHelp);
+      toggleHelp.textContent = showHelp ? '[HIDE]' : '[HELP]';
+    });
+
+    // ── RETRY ─────────────────────────────────────────────────────────────────
+    retryBtn.addEventListener('click', () => {
+      errorScreen.classList.remove('visible');
+      startCamera();
+    });
+
+    // ── SHOW/HIDE UI STATES ───────────────────────────────────────────────────
+    function showLoading(text) {
+      loadingText.textContent = text;
+      loadingEl.classList.remove('hidden');
+      errorScreen.classList.remove('visible');
+      appEl.classList.remove('visible');
+    }
+    function showError(msg) {
+      errorMsg.textContent = msg;
+      loadingEl.classList.add('hidden');
+      errorScreen.classList.add('visible');
+      appEl.classList.remove('visible');
+    }
+    function showApp() {
+      loadingEl.classList.add('hidden');
+      errorScreen.classList.remove('visible');
+      appEl.classList.add('visible');
+      startRenderLoop();
+    }
+
+    // ── CAMERA ────────────────────────────────────────────────────────────────
+    async function startCamera() {
+      showLoading('Initializing camera…');
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        webcamEl.srcObject = stream;
+        await new Promise(resolve => {
+          webcamEl.onloadedmetadata = () => { webcamEl.play(); resolve(); };
+        });
+        videoReady = true;
+        initWebGL();
+        loadMediaPipe();
+      } catch (e) {
+        showError('Camera access denied or unavailable.\n\nPlease allow camera permissions and reload the page.\n\n' + (e?.message ?? ''));
+      }
+    }
+
+    // ── WEBGL SETUP ───────────────────────────────────────────────────────────
+    const VS = `
+      attribute vec2 a_pos;
+      varying vec2 v_uv;
+      void main(){
+        v_uv = vec2((a_pos.x+1.)*0.5, (1.-a_pos.y)*0.5);  /* flip Y for webcam */
+        gl_Position = vec4(a_pos,0.,1.);
+      }
+    `;
+
+    const FS = `
+      precision highp float;
+      uniform sampler2D u_video;
+      uniform float u_time;
+      uniform int   u_effect;
+      uniform bool  u_hasBox;
+      uniform vec4  u_box;      /* x0,y0,x1,y1 normalised */
+      uniform vec3  u_accent;
+      varying vec2 v_uv;
+
+      /* simplex-ish noise */
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float noise(vec2 p){
+        vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
+      }
+
+      vec3 applyEffect(vec3 col, vec2 uv, int effect){
+        vec3 c = col;
+        float t = u_time;
+        if(effect==0){ /* Burning Inferno */
+          float n=noise(uv*6.+vec2(0.,t*0.8));
+          float heat=n*0.6+length(c)*0.4;
+          c=mix(vec3(0.6,0.,0.),vec3(1.,0.6,0.1),heat);
+          c+=vec3(noise(uv*20.-t*2.))*0.2;
+        } else if(effect==1){ /* Neon Silhouette */
+          float lum=dot(c,vec3(0.299,0.587,0.114));
+          float edge=step(0.35,lum);
+          c=mix(vec3(0.,0.9,0.85),vec3(0.),edge)*1.2;
+        } else if(effect==2){ /* Thermal Vision */
+          float lum=dot(c,vec3(0.299,0.587,0.114));
+          c=mix(vec3(0.,0.,0.5),mix(vec3(0.,1.,0.),vec3(1.,0.05,0.),smoothstep(0.4,0.7,lum)),smoothstep(0.1,0.4,lum));
+        } else if(effect==3){ /* Matrix Dots */
+          vec2 grid=fract(uv*80.); float d=length(grid-0.5);
+          float lum=dot(c,vec3(0.299,0.587,0.114));
+          float dot2=smoothstep(0.35*lum,0.3*lum,d);
+          c=vec3(0.,0.9,0.2)*dot2*(0.5+lum*0.8);
+        } else if(effect==4){ /* Glitch Signal */
+          float slice=floor(uv.y*30.+t*4.);
+          float shift=hash(vec2(slice,t))*(step(0.93,hash(vec2(slice,0.)))*0.08);
+          vec2 ru=vec2(uv.x+shift,uv.y);
+          vec2 bu=vec2(uv.x-shift,uv.y);
+          c.r=texture2D(u_video,fract(ru)).r;
+          c.b=texture2D(u_video,fract(bu)).b;
+          float scan=step(0.98,fract(uv.y*300.+t*2.));
+          c*=1.-scan*0.4;
+        } else if(effect==5){ /* Neon Edges */
+          vec2 px=vec2(1./1280.,1./720.);
+          float gx=( texture2D(u_video,uv+vec2(px.x,0.)).r - texture2D(u_video,uv-vec2(px.x,0.)).r )*4.;
+          float gy=( texture2D(u_video,uv+vec2(0.,px.y)).r - texture2D(u_video,uv-vec2(0.,px.y)).r )*4.;
+          float mag=sqrt(gx*gx+gy*gy);
+          c=vec3(1.,0.05,0.4)*pow(mag,0.7)*2.5;
+        } else { /* Constellation */
+          float lum=dot(c,vec3(0.299,0.587,0.114));
+          vec2 star=fract(uv*80.+t*0.1); float d=length(star-0.5);
+          float sp=step(0.47,pow(1.-d,12.)*lum*3.);
+          float pulse=0.5+0.5*sin(t*2.+hash(floor(uv*80.))*6.28);
+          c=vec3(0.2,0.4,1.)*lum*0.6+vec3(1.)*sp*pulse;
+        }
+        return c;
+      }
+
+      void main(){
+        vec4 vid=texture2D(u_video,v_uv);
+        bool inside=u_hasBox &&
+          v_uv.x>=u_box.x && v_uv.x<=u_box.z &&
+          v_uv.y>=u_box.y && v_uv.y<=u_box.w;
+
+        vec3 col=vid.rgb;
+        if(u_hasBox){
+          if(inside){
+            col=applyEffect(vid.rgb,v_uv,u_effect);
+          } else {
+            /* desaturate outside box */
+            float lum=dot(col,vec3(0.299,0.587,0.114));
+            col=mix(col,vec3(lum),0.85);
+            col*=0.55;
+          }
+          /* frosted boundary glow */
+          float bx=min(v_uv.x-u_box.x,u_box.z-v_uv.x);
+          float by=min(v_uv.y-u_box.y,u_box.w-v_uv.y);
+          float bd=min(bx,by);
+          float glow=exp(-max(0.,-bd)*120.)*0.18;
+          col+=u_accent*glow;
+        }
+        gl_FragColor=vec4(col,1.);
+      }
+    `;
+
+    function compileShader(gl, type, src){
+      const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    }
+
+    function initWebGL(){
+      gl = effectCanvas.getContext('webgl', { alpha: false });
+      if(!gl) return;
+      const vs = compileShader(gl, gl.VERTEX_SHADER,   VS);
+      const fs = compileShader(gl, gl.FRAGMENT_SHADER, FS);
+      program = gl.createProgram();
+      gl.attachShader(program, vs); gl.attachShader(program, fs);
+      gl.linkProgram(program); gl.useProgram(program);
+
+      const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+      const buf  = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(program, 'a_pos');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+      videoTexture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, videoTexture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+      uniformLocs = {
+        video:  gl.getUniformLocation(program, 'u_video'),
+        time:   gl.getUniformLocation(program, 'u_time'),
+        effect: gl.getUniformLocation(program, 'u_effect'),
+        hasBox: gl.getUniformLocation(program, 'u_hasBox'),
+        box:    gl.getUniformLocation(program, 'u_box'),
+        accent: gl.getUniformLocation(program, 'u_accent'),
+      };
+      gl.uniform1i(uniformLocs.video, 0);
+    }
+
+    // ── MEDIAPIPE ─────────────────────────────────────────────────────────────
+    async function loadMediaPipe(){
+      loadingText.textContent = 'Loading AI models…';
+      try {
+        const { FilesetResolver, HandLandmarker } =
+          await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+
+        const vision = await FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+        );
+        const hl = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+            delegate: 'GPU',
+          },
+          runningMode: 'VIDEO',
+          numHands: 2,
+          minHandDetectionConfidence: 0.6,
+          minHandPresenceConfidence:  0.6,
+          minTrackingConfidence:      0.6,
+        });
+
+        modelsReady = true;
+        showApp();
+
+        // Detection loop
+        function detect() {
+          if(webcamEl.readyState >= 2){
+            const result = hl.detectForVideo(webcamEl, performance.now());
+            handsData = result.landmarks.map((lm,i)=>({
+              landmarks: lm,
+              handedness: result.handednesses[i]?.[0]?.categoryName ?? 'Unknown'
+            }));
+            updateBoxAndPinch();
+          }
+          requestAnimationFrame(detect);
+        }
+        detect();
+
+      } catch(e){
+        showError('Failed to load AI hand-tracking models.\n\nCheck your internet connection and reload.\n\n' + (e?.message ?? ''));
+      }
+    }
+
+    function updateBoxAndPinch(){
+      if(handsData.length < 1){ boxCoords = null; return; }
+
+      // Bounding box over all landmark x,y (normalised 0-1)
+      let xs = [], ys = [];
+      handsData.forEach(h => h.landmarks.forEach(lm => { xs.push(lm.x); ys.push(lm.y); }));
+      if(!xs.length){ boxCoords = null; return; }
+
+      const PAD = 0.05;
+      boxCoords = [
+        Math.max(0, Math.min(...xs) - PAD),
+        Math.max(0, Math.min(...ys) - PAD),
+        Math.min(1, Math.max(...xs) + PAD),
+        Math.min(1, Math.max(...ys) + PAD),
+      ];
+
+      // Pinch detection on any hand
+      handsData.forEach(h => {
+        const tip   = h.landmarks[8];  // INDEX_FINGER_TIP
+        const thumb = h.landmarks[4];  // THUMB_TIP
+        const dist  = Math.hypot(tip.x-thumb.x, tip.y-thumb.y);
+        if(dist < 0.05 && !pinchCooldown){
+          pinchCooldown = true;
+          effectIndex = (effectIndex + 1) % REALMS.length;
+          updateRealmUI();
+          setTimeout(() => { pinchCooldown = false; }, 900);
+        }
+      });
+    }
+
+    function updateRealmUI(){
+      realmEl.textContent = REALMS[effectIndex].name;
+      realmEl.classList.add('hidden');
+      setTimeout(() => realmEl.classList.remove('hidden'), 50);
+      dots.forEach((d,i) => d.classList.toggle('active', i === effectIndex));
+    }
+
+    // ── RENDER LOOP ───────────────────────────────────────────────────────────
+    function startRenderLoop(){
+      function resize(){
+        const w = window.innerWidth, h = window.innerHeight;
+        effectCanvas.width  = overlayCanvas.width  = w;
+        effectCanvas.height = overlayCanvas.height = h;
+        if(gl) gl.viewport(0,0,w,h);
+      }
+      window.addEventListener('resize', resize); resize();
+
+      const ctx2d = overlayCanvas.getContext('2d');
+
+      function frame(){
+        animFrame = requestAnimationFrame(frame);
+        if(!gl || !videoReady || webcamEl.readyState < 2) return;
+
+        const t = (performance.now() - startTime) / 1000;
+
+        // Upload video frame to texture
+        gl.bindTexture(gl.TEXTURE_2D, videoTexture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, webcamEl);
+
+        // Set uniforms
+        gl.uniform1f(uniformLocs.time,   t);
+        gl.uniform1i(uniformLocs.effect, effectIndex);
+        const accent = REALMS[effectIndex].color;
+        gl.uniform3f(uniformLocs.accent, accent[0], accent[1], accent[2]);
+
+        if(boxCoords){
+          gl.uniform1i(uniformLocs.hasBox, 1);
+          gl.uniform4f(uniformLocs.box, boxCoords[0], boxCoords[1], boxCoords[2], boxCoords[3]);
+        } else {
+          gl.uniform1i(uniformLocs.hasBox, 0);
+        }
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        // Draw skeleton overlay
+        const W = overlayCanvas.width, H = overlayCanvas.height;
+        ctx2d.clearRect(0,0,W,H);
+
+        const CONNECTIONS = [
+          [0,1],[1,2],[2,3],[3,4],         // thumb
+          [0,5],[5,6],[6,7],[7,8],          // index
+          [0,9],[9,10],[10,11],[11,12],     // middle
+          [0,13],[13,14],[14,15],[15,16],   // ring
+          [0,17],[17,18],[18,19],[19,20],   // pinky
+          [5,9],[9,13],[13,17]              // palm
+        ];
+
+        handsData.forEach((h, hi) => {
+          const isPrimary = hi === 0;
+          const color = isPrimary ? 'rgba(220,220,210,0.75)' : 'rgba(200,195,185,0.6)';
+          const jointColor = isPrimary ? 'rgba(255,255,250,0.9)' : 'rgba(230,225,215,0.7)';
+
+          // Mirror X for natural feel
+          const lm = (i) => ({
+            x: (1 - h.landmarks[i].x) * W,
+            y: h.landmarks[i].y * H,
+          });
+
+          // Connections
+          ctx2d.strokeStyle = color;
+          ctx2d.lineWidth = 1.2;
+          CONNECTIONS.forEach(([a,b]) => {
+            const pa = lm(a), pb = lm(b);
+            ctx2d.beginPath();
+            ctx2d.moveTo(pa.x, pa.y);
+            ctx2d.lineTo(pb.x, pb.y);
+            ctx2d.stroke();
+          });
+
+          // Joints
+          h.landmarks.forEach((_, i) => {
+            const p = lm(i);
+            const r = i === 0 ? 3.5 : (i % 4 === 0 ? 3 : 2);
+            ctx2d.beginPath();
+            ctx2d.arc(p.x, p.y, r, 0, Math.PI*2);
+            ctx2d.fillStyle = jointColor;
+            ctx2d.fill();
+          });
+        });
+      }
+      frame();
+    }
+  </script>
+</body>
+</html>
